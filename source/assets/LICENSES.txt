@@ -1,7 +1,8 @@
 Third-party components bundled with this tool (all processing runs locally in your browser).
 
 === @cantoo/pdf-lib 2.5.3 (MIT) ===
-Local modifications (2026-12-29, in assets/pdf-lib.min.js):
+Local modifications (2026-12-29, in the bundled pdf-lib script
+file, pdf-lib.min.js):
 1. Fixed decryption of literal strings: the original code decrypted the
    escaped representation of a literal string instead of its actual bytes,
    corrupting strings (e.g. CID font Registry/Ordering, outline titles,
@@ -830,11 +831,12 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 === Liberation Fonts subset (SIL Open Font License 1.1) ===
-assets/fonts/pdf-metric-sans-*.woff2, pdf-metric-serif-*.woff2 and
-pdf-metric-mono-*.woff2 are subsets (Latin, punctuation and common
-symbols; regular and bold) of Liberation Sans, Liberation Serif and
-Liberation Mono, used as metric-compatible fallbacks when Arial,
-Times New Roman or Courier New is not installed on the device.
+The bundled PdfMetric font files (pdf-metric-sans-*.woff2,
+pdf-metric-serif-*.woff2 and pdf-metric-mono-*.woff2) are subsets
+(Latin, punctuation and common symbols; regular and bold) of
+Liberation Sans, Liberation Serif and Liberation Mono, used as
+metric-compatible fallbacks when Arial, Times New Roman or
+Courier New is not installed on the device.
 Digitized data copyright (c) 2010 Google Corporation with Reserved
 Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc.
 with Reserved Font Name Liberation. As a Modified Version, the
@@ -843,7 +845,7 @@ family names are PdfMetricSans, PdfMetricSerif and PdfMetricMono.
 Licensed under the SIL Open Font License, Version 1.1 (full text
 in the Noto Sans TC subset section above, same license).
 
-=== PDF.js standard fonts and CMaps (assets/standard_fonts.zip, assets/cmaps.zip) ===
+=== PDF.js standard fonts and CMaps (standard_fonts.zip, cmaps.zip) ===
 The 14 standard font files (LiberationSans *.ttf and Foxit *.pfb) and
 the 168 binary CMap files (*.bcmap) from pdfjs-dist 3.11.174 are
 bundled deflate-compressed in the two zip archives above and extracted
@@ -986,17 +988,19 @@ DEALINGS IN THE FONT SOFTWARE.
 
 
 === Local modifications (2027-01-01, size reduction) ===
-1. assets/fontkit.min.js: patched the TrueType subsetter
-   (TTFSubset._addGlyph). (a) Each subset glyph is padded to an even
-   length; previously odd-length glyphs made the short-format loca
+1. The bundled fontkit script file (fontkit.min.js): patched the
+   TrueType subsetter (TTFSubset._addGlyph). (a) Each subset glyph
+   is padded to an even length; previously odd-length glyphs made
+   the short-format loca
    table truncate offsets, corrupting glyph data in subset fonts
    whose glyf table is under 64 KB. (b) When the source font has no
    loca table (WOFF2 fonts with long loca format, such as the Noto
    Sans TC subset below), glyphs are re-encoded from their decoded
    outline points instead of copying raw glyf data.
-2. assets/noto-sans-tc-subset.woff2: the same Noto Sans TC subset
-   (identical glyph set and cmap) recompressed from WOFF to WOFF2.
-3. The PDF.js worker lives in assets/pdf.worker.min.js and is loaded
+2. The bundled subset font file (noto-sans-tc-subset.woff2): the
+   same Noto Sans TC subset (identical glyph set and cmap)
+   recompressed from WOFF to WOFF2.
+3. The PDF.js worker script file (pdf.worker.min.js) is loaded
    as a classic script on the main thread (defining
    window.pdfjsWorker) instead of being created as a Web Worker,
    which the hosted sandbox environment blocks. It is the upstream

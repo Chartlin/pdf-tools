@@ -66,7 +66,7 @@ input:not([type="checkbox"],[type="radio"]){min-height:2.5rem}
   text-decoration:underline;cursor:pointer;min-height:2.5rem}
 .foot-link:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:6px}
 /* 授權彈窗：內容內嵌於頁面，不依賴外部檔案（沙盒 iframe 擋 target=_blank、
-   打包單檔也沒有 assets/LICENSES.txt，舊連結按下去沒反應） */
+   打包單檔也沒有外部授權檔，舊連結按下去沒反應） */
 .lic-backdrop{position:fixed;inset:0;z-index:100;background:rgba(10,18,24,.55);
   display:flex;align-items:center;justify-content:center;padding:16px;
   padding-bottom:max(16px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
@@ -488,12 +488,13 @@ input[type="color"]{width:64px;height:44px;border:1px solid var(--line);border-r
 <body>
 <main class="wrap" id="app"></main>
 <noscript><div class="wrap"><p>這個工具需要啟用 JavaScript 才能在瀏覽器內處理 PDF。</p></div></noscript>
-<!-- 第三方授權全文（與 assets/LICENSES.txt 相同內容，內嵌供彈窗顯示，打包單檔離線也可看） -->
+<!-- 第三方授權全文（與授權檔 LICENSES.txt 相同內容，內嵌供彈窗顯示，打包單檔離線也可看） -->
 <script type="text/plain" id="licensesText">
 Third-party components bundled with this tool (all processing runs locally in your browser).
 
 === @cantoo/pdf-lib 2.5.3 (MIT) ===
-Local modifications (2026-12-29, in assets/pdf-lib.min.js):
+Local modifications (2026-12-29, in the bundled pdf-lib script
+file, pdf-lib.min.js):
 1. Fixed decryption of literal strings: the original code decrypted the
    escaped representation of a literal string instead of its actual bytes,
    corrupting strings (e.g. CID font Registry/Ordering, outline titles,
@@ -1322,11 +1323,12 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 === Liberation Fonts subset (SIL Open Font License 1.1) ===
-assets/pdf-metric-sans-*.woff2, pdf-metric-serif-*.woff2 and
-pdf-metric-mono-*.woff2 are subsets (Latin, punctuation and common
-symbols; regular and bold) of Liberation Sans, Liberation Serif and
-Liberation Mono, used as metric-compatible fallbacks when Arial,
-Times New Roman or Courier New is not installed on the device.
+The bundled PdfMetric font files (pdf-metric-sans-*.woff2,
+pdf-metric-serif-*.woff2 and pdf-metric-mono-*.woff2) are subsets
+(Latin, punctuation and common symbols; regular and bold) of
+Liberation Sans, Liberation Serif and Liberation Mono, used as
+metric-compatible fallbacks when Arial, Times New Roman or
+Courier New is not installed on the device.
 Digitized data copyright (c) 2010 Google Corporation with Reserved
 Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc.
 with Reserved Font Name Liberation. As a Modified Version, the
@@ -1335,7 +1337,7 @@ family names are PdfMetricSans, PdfMetricSerif and PdfMetricMono.
 Licensed under the SIL Open Font License, Version 1.1 (full text
 in the Noto Sans TC subset section above, same license).
 
-=== PDF.js standard fonts and CMaps (assets/standard_fonts.zip, assets/cmaps.zip) ===
+=== PDF.js standard fonts and CMaps (standard_fonts.zip, cmaps.zip) ===
 The 14 standard font files (LiberationSans *.ttf and Foxit *.pfb) and
 the 168 binary CMap files (*.bcmap) from pdfjs-dist 3.11.174 are
 bundled deflate-compressed in the two zip archives above and extracted
@@ -1478,17 +1480,19 @@ DEALINGS IN THE FONT SOFTWARE.
 
 
 === Local modifications (2027-01-01, size reduction) ===
-1. assets/fontkit.min.js: patched the TrueType subsetter
-   (TTFSubset._addGlyph). (a) Each subset glyph is padded to an even
-   length; previously odd-length glyphs made the short-format loca
+1. The bundled fontkit script file (fontkit.min.js): patched the
+   TrueType subsetter (TTFSubset._addGlyph). (a) Each subset glyph
+   is padded to an even length; previously odd-length glyphs made
+   the short-format loca
    table truncate offsets, corrupting glyph data in subset fonts
    whose glyf table is under 64 KB. (b) When the source font has no
    loca table (WOFF2 fonts with long loca format, such as the Noto
    Sans TC subset below), glyphs are re-encoded from their decoded
    outline points instead of copying raw glyf data.
-2. assets/noto-sans-tc-subset.woff2: the same Noto Sans TC subset
-   (identical glyph set and cmap) recompressed from WOFF to WOFF2.
-3. The PDF.js worker lives in assets/pdf.worker.min.js and is loaded
+2. The bundled subset font file (noto-sans-tc-subset.woff2): the
+   same Noto Sans TC subset (identical glyph set and cmap)
+   recompressed from WOFF to WOFF2.
+3. The PDF.js worker script file (pdf.worker.min.js) is loaded
    as a classic script on the main thread (defining
    window.pdfjsWorker) instead of being created as a Web Worker,
    which the hosted sandbox environment blocks. It is the upstream
@@ -1532,11 +1536,11 @@ function passwordCandidates(pw){
 /* ============ 函式庫延遲載入（全部打包在空間內，不連外部 CDN） ============ */
 /* 資源一律以 document.baseURI 解析成絕對 URL：正式託管環境是子路徑，
    相對路徑在 Worker／fetch 情境下可能解析到錯誤位置。
-   匯出成單一 HTML 檔時，assets/ 內的檔案會被內嵌成 data: URL 取代
+   匯出成單一 HTML 檔時，資產目錄內的檔案會被內嵌成 data: URL 取代
    原本的路徑字串。此時絕不能再用 fetch 或 script src 去「抓」data:
    URL——Muse 空間的安全政策（CSP）會擋下 fetch(data:) 與
    script data:，造成下載時才失敗。內嵌資源一律直接解碼使用；
-   只有一般路徑（空間內 assets/ 實體檔案）才走 fetch／script 載入。 */
+   只有一般路徑（空間內的實體資產檔案）才走 fetch／script 載入。 */
 function assetUrl(path){
   try{ return new URL(path, document.baseURI).href; }catch(e){ return path; }
 }
