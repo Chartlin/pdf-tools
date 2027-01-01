@@ -395,6 +395,22 @@ input[type="color"]{width:64px;height:44px;border:1px solid var(--line);border-r
    與匯出同一批路徑、同一裁切範圍，預覽所見即匯出結果 */
 .free-replay{position:absolute;inset:0;z-index:3;pointer-events:none}
 .free-replay svg{display:block;width:100%;height:100%}
+/* 清除遮罩層：原文件與遮蓋還原線之上、新增文字之下（z3 且 DOM
+   在重播之後），蓋掉線條雜物不印出；文字標記 z4 永遠在遮罩上。
+   非遮罩工具時 pointer-events 由 JS 關閉，點遮罩上可直接加字。 */
+.free-ann-mask{z-index:3;cursor:move}
+.free-ann-mask.selected{outline:1.5px dashed var(--accent);outline-offset:1px;
+  box-shadow:0 0 0 1px rgba(255,255,255,.7)}
+.free-mask-handle{position:absolute;z-index:8;width:16px;height:16px;
+  border-radius:50%;background:var(--surface);border:2px solid var(--accent);
+  touch-action:none;transform:translate(-50%,-50%)}
+@media (pointer:coarse){
+  .free-mask-handle{width:26px;height:26px}
+}
+/* 文字預覽與匯出共用同一張 canvas 渲染（基線 ann.y+字級），
+   不用 CSS 行盒排版，避免字型 ascent 造成預覽／匯出上下偏移 */
+.free-ann canvas.free-text-canvas{display:block;pointer-events:none;
+  user-select:none;-webkit-user-drag:none}
 .frag-list{display:flex;flex-wrap:wrap;gap:6px;max-height:180px;overflow:auto;padding:2px}
 .frag-list button{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);
   font:inherit;font-size:13.5px;cursor:pointer;padding:6px 10px;min-height:36px;max-width:100%;
@@ -450,7 +466,8 @@ input[type="color"]{width:64px;height:44px;border:1px solid var(--line);border-r
   .free-toolgrid .toolbtn{font-size:13px;padding:5px 2px;white-space:nowrap}
   .free-toolgrid .toolbtn-wide{grid-column:span 2}
   .free-toolgrid .toolbtn-full{grid-column:span 2}
-  .free-snaptool{font-size:13px;padding:5px 2px}
+  .free-snaptool{font-size:12px;padding:5px 1px}
+  .free-snaptool input{width:14px;height:14px}
   /* 上一步／下一步移到指令標題列右側，不另占一列高度 */
   .free-tools{position:relative}
   .free-tools-head{padding-right:148px}
@@ -2484,7 +2501,8 @@ function renderOptions(t){
             '<button type="button" class="toolbtn" data-freetool="ellipse" aria-pressed="false">○ 圈選</button>'+
             '<button type="button" class="toolbtn toolbtn-wide" data-freetool="existing" aria-pressed="false" title="點選頁面既有文字、符號與圖片（橘色虛線框）來修改、移動或刪除">修改既有文字</button>'+
             '<label class="check free-snaptool"><input type="checkbox" id="freeSnap"><span>格線吸附</span></label>'+
-            '<button type="button" class="toolbtn toolbtn-full" id="freeInsertImg" title="插入簽名、印章或照片到目前頁面（PNG／JPG／WebP／GIF）；也可以把圖片拖放到預覽區，或複製圖片後貼上">＋ 插入圖片</button>'+
+            '<button type="button" class="toolbtn" data-freetool="mask" aria-pressed="false" title="拖曳框選要蓋掉的線條、雜物或無法刪除的物件：遮罩在新增文字下方，匯出先遮罩後文字，被蓋住的內容不會印出">清除遮罩</button>' +
+            '<button type="button" class="toolbtn toolbtn-wide" id="freeInsertImg" title="插入簽名、印章或照片到目前頁面（PNG／JPG／WebP／GIF）；也可以把圖片拖放到預覽區，或複製圖片後貼上">＋ 插入圖片</button>'+
           '</div>'+
           '<input type="file" id="freeImgFile" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.gif,.bmp" multiple hidden>'+
           '<div class="hist-row" role="group" aria-label="編輯歷史">' +
@@ -2497,9 +2515,9 @@ function renderOptions(t){
         '</div>'+
         '<div class="free-panel"><p class="fp-title">下載前檢查</p>'+
         '<label class="check" style="padding:0"><input type="checkbox" id="freeStrongClear">'+
-        '<span>強力清除被遮蓋的原文<span class="hint">修改既有文字時，預設只是用背景色遮蓋原文字再寫上新文字，原文在檔案底層可能仍可被提取，不是真刪除。勾選後，有遮蓋修正的頁面會轉成圖片再組回 PDF，被遮蓋原文與原圖無法提取；但該頁文字層會消失、畫質可能下降。</span></span></label></div>'+
+        '<span>強力清除被遮蓋的原文<span class="hint">修改既有文字時，預設只是用背景色遮蓋原文字再寫上新文字，原文在檔案底層可能仍可被提取，不是真刪除。勾選後，有遮蓋修正或清除遮罩的頁面會轉成圖片再組回 PDF，被遮蓋原文、原圖與遮罩下內容無法提取；但該頁文字層會消失、畫質可能下降。</span></span></label></div>'+
         '<details class="free-panel free-help"><summary>操作說明</summary>'+
-        '<p class="hint">點頁面空白處新增文字框（點哪放哪，不會被吸走）；在空格上按住拖曳框選空格範圍，字級依框高、字元間距依框寬與字數自動算好（FIT），一格一字欄位輸入後逐格置中填滿。拖移標記移動位置，選取後在設定欄輸入文字，預覽即時更新，可調字型、字級、粗體與顏色。字型選單提供 Arial、Helvetica、Times New Roman、Calibri、Cambria、Georgia、Verdana、Tahoma、Courier New、Consolas、Segoe UI、Roboto、Open Sans 等常用英文字體（每項附數字樣式預覽），修改既有數字時會自動對應原字型；裝置沒裝該字型時自動退回相近字型並在選單下方明示，Arial／Times New Roman／Courier New 另以打包的開源等寬對應字型呈現，預覽與下載一致。需要對齊格線時再開啟編輯指令區的「格線吸附」（只吸附格線／底線、範圍小），吸附後仍可用微調逐 pt 移開。用「修改既有文字」可點選頁面上已有的文字來改內容、移動或刪除：點選時原文保持原貌並偵測原字型字級，實際修改後才遮蓋重繪；✓、■、○ 等符號獨立選取，點打勾只選該勾，可單獨刪除（遮蓋勾形並還原底下方框）或移動：移動時擷取原符號的實際墨跡圖貼到新位置，形狀粗細與原符號一致；符號與底框同色相連、無法乾淨分離墨跡時會明示並退回字形／模板重繪。不影響選項文字。用「✓ 勾選」點方框新增打勾時，會擷取文件既有 ✓ 的原墨跡貼上，與原勾同字形同粗細；文件沒有既有 ✓ 時，用表單文字的字型渲染 ✓ 字形，自動配合方框置中。桌面可用方向鍵微調（Shift＋方向鍵一次 10pt）、Delete 刪除、Ctrl＋D 複製。桌面平移：「修改既有文字」「✓ 勾選」「○ 圈選」在沒有選取任何物件時，按住滑鼠拖曳頁面空白處可移動整個 PDF 的可視範圍（游標變手掌），點一下才選取／放置，不會誤觸新增；已選取物件時拖標記移動標記、點空白處取消選取。「文字」工具拖曳是框選空格，平移請先切換到其他工具或用捲軸。放大預覽可精準對位。手機操作：雙指捏合放大縮小（以雙指中心為準）、雙指拖曳平移文件；單指點選文字／標記，拖標記或已選取的文字移動位置。「修改既有文字」「✓ 勾選」「○ 圈選」單指拖空白處平移、點一下才選取／放置；「文字」工具單指拖曳是框選空格（FIT），平移請用雙指。縮放百分比與上方 −／＋ 按鈕同步，「符合寬度」重置。手機點選既有文字不會自動跳出鍵盤（避免畫面跳動），要改字請點下方「文字內容」框再輸入。操作模式預設「自動」，依手指／滑鼠自動區分手勢，手機與電腦互不干擾；若手機瀏覽器手勢不正常（例如 in-app 瀏覽器或「電腦版網站」模式回報錯誤），可切換到「觸控」強制單指平移、雙指捏合；桌面想點下立即選取可切換到「滑鼠」。編輯可回到上一步／下一步：上方工具列、編輯指令區與欄位填寫區都有「上一步」「下一步」按鈕（手機點按即可），桌面也可按 Ctrl+Z 回到上一步、Ctrl+Y 或 Ctrl+Shift+Z 回到下一步；涵蓋新增／修改／刪除／移動文字與符號、勾選圈選、插入圖片、樣式調整與欄位填寫，跨頁保留歷史，回到上一步後再做新編輯會清除下一步；連續打字或拖滑桿會合併成一步。常用特殊符號預設收折不佔介面，需要時點「常用特殊符號」展開插入游標處，再點一次收折；選取方框與符號同樣可收折。插入圖片：點編輯指令區「＋ 插入圖片」選 PNG／JPG 等圖片（可多選），或把圖片拖放到預覽區放開位置，或複製圖片後在自由填寫畫面貼上；圖片插入目前頁面，拖移移動、拖四個角落圓點等比放大縮小，也可在設定欄用寬度滑桿調整、更換圖片或還原插入大小，Delete 刪除、Ctrl＋D 複製，手機單指拖移、拖角落把手縮放。圖片只在本機處理、不會上傳，過大的圖片自動縮小解析度，匯出位置與大小與預覽一致。既有圖片編輯：在「修改既有文字」模式，頁面原有圖片以橘色虛線框標示，點圖片或從右側「本頁既有圖片」清單逐一選取，可拖移、拖四角圓點等比放大縮小、微調、刪除、複製、更換，支援上一步／下一步；選取未修改時原圖保持原貌，實際修改後才遮蓋原圖位置（還原格線）並寫入編輯後圖片，預覽與匯出一致。全頁掃描圖請從清單選取，以免擋住文字選取。限制：非矩形裁切、特殊混合模式、transfer map、圖樣填滿遮罩或 soft mask 的圖片無法完整還原外觀，只能刪除或更換（面板會明示）；純色遮罩、向量圖形與小於約 2pt 或完全不可見的圖片不列入。原圖下方原本被遮住的文字或圖片無法還原；遮蓋只是視覺修正，原圖像素底層可能仍可提取，要徹底移除請勾選「強力清除」。</p></details>' +
+        '<p class="hint">點頁面空白處新增文字框（點哪放哪，不會被吸走）；在空格上按住拖曳框選空格範圍，字級依框高、字元間距依框寬與字數自動算好（FIT），一格一字欄位輸入後逐格置中填滿。拖移標記移動位置，選取後在設定欄輸入文字，預覽即時更新，可調字型、字級、粗體與顏色。字型選單提供 Arial、Helvetica、Times New Roman、Calibri、Cambria、Georgia、Verdana、Tahoma、Courier New、Consolas、Segoe UI、Roboto、Open Sans 等常用英文字體（每項附數字樣式預覽），修改既有數字時會自動對應原字型；裝置沒裝該字型時自動退回相近字型並在選單下方明示，Arial／Times New Roman／Courier New 另以打包的開源等寬對應字型呈現，預覽與下載一致。需要對齊格線時再開啟編輯指令區的「格線吸附」（只吸附格線／底線、範圍小），吸附後仍可用微調逐 pt 移開。「清除遮罩」：在頁面上拖曳框選要蓋掉的線條、雜物或無法刪除的物件（點一下放預設大小），遮罩是背景色（自動取樣周圍背景，也可改純白）矩形，層級在原文件之上、新增文字之下，匯出先畫遮罩再畫文字，被蓋住的內容不會印出；拖移遮罩移動、拖四角圓點縮放、微調逐 pt 對位，邊界精確只蓋框內、不吃相鄰格線（開啟格線吸附時框緣吸附到格線內側）。遮罩只是視覺遮蓋，底層內容可能仍可提取，要徹底移除請勾選下方「強力清除」。改字後若原字筆畫或線條仍露出來，在露出的位置加一塊清除遮罩即可蓋乾淨，再把新文字放在遮罩上。用「修改既有文字」可點選頁面上已有的文字來改內容、移動或刪除：點選時原文保持原貌並偵測原字型字級，實際修改後才遮蓋重繪；✓、■、○ 等符號獨立選取，點打勾只選該勾，可單獨刪除（遮蓋勾形並還原底下方框）或移動：移動時擷取原符號的實際墨跡圖貼到新位置，形狀粗細與原符號一致；符號與底框同色相連、無法乾淨分離墨跡時會明示並退回字形／模板重繪。不影響選項文字。用「✓ 勾選」點方框新增打勾時，會擷取文件既有 ✓ 的原墨跡貼上，與原勾同字形同粗細；文件沒有既有 ✓ 時，用表單文字的字型渲染 ✓ 字形，自動配合方框置中。桌面可用方向鍵微調（Shift＋方向鍵一次 10pt）、Delete 刪除、Ctrl＋D 複製。桌面平移：「修改既有文字」「✓ 勾選」「○ 圈選」在沒有選取任何物件時，按住滑鼠拖曳頁面空白處可移動整個 PDF 的可視範圍（游標變手掌），點一下才選取／放置，不會誤觸新增；已選取物件時拖標記移動標記、點空白處取消選取。「文字」工具拖曳是框選空格，平移請先切換到其他工具或用捲軸。放大預覽可精準對位。手機操作：雙指捏合放大縮小（以雙指中心為準）、雙指拖曳平移文件；單指點選文字／標記，拖標記或已選取的文字移動位置。「修改既有文字」「✓ 勾選」「○ 圈選」單指拖空白處平移、點一下才選取／放置；「文字」工具單指拖曳是框選空格（FIT），平移請用雙指。縮放百分比與上方 −／＋ 按鈕同步，「符合寬度」重置。手機點選既有文字不會自動跳出鍵盤（避免畫面跳動），要改字請點下方「文字內容」框再輸入。操作模式預設「自動」，依手指／滑鼠自動區分手勢，手機與電腦互不干擾；若手機瀏覽器手勢不正常（例如 in-app 瀏覽器或「電腦版網站」模式回報錯誤），可切換到「觸控」強制單指平移、雙指捏合；桌面想點下立即選取可切換到「滑鼠」。編輯可回到上一步／下一步：上方工具列、編輯指令區與欄位填寫區都有「上一步」「下一步」按鈕（手機點按即可），桌面也可按 Ctrl+Z 回到上一步、Ctrl+Y 或 Ctrl+Shift+Z 回到下一步；涵蓋新增／修改／刪除／移動文字與符號、勾選圈選、插入圖片、樣式調整與欄位填寫，跨頁保留歷史，回到上一步後再做新編輯會清除下一步；連續打字或拖滑桿會合併成一步。常用特殊符號預設收折不佔介面，需要時點「常用特殊符號」展開插入游標處，再點一次收折；選取方框與符號同樣可收折。插入圖片：點編輯指令區「＋ 插入圖片」選 PNG／JPG 等圖片（可多選），或把圖片拖放到預覽區放開位置，或複製圖片後在自由填寫畫面貼上；圖片插入目前頁面，拖移移動、拖四個角落圓點等比放大縮小，也可在設定欄用寬度滑桿調整、更換圖片或還原插入大小，Delete 刪除、Ctrl＋D 複製，手機單指拖移、拖角落把手縮放。圖片只在本機處理、不會上傳，過大的圖片自動縮小解析度，匯出位置與大小與預覽一致。既有圖片編輯：在「修改既有文字」模式，頁面原有圖片以橘色虛線框標示，點圖片或從右側「本頁既有圖片」清單逐一選取，可拖移、拖四角圓點等比放大縮小、微調、刪除、複製、更換，支援上一步／下一步；選取未修改時原圖保持原貌，實際修改後才遮蓋原圖位置（還原格線）並寫入編輯後圖片，預覽與匯出一致。全頁掃描圖請從清單選取，以免擋住文字選取。限制：非矩形裁切、特殊混合模式、transfer map、圖樣填滿遮罩或 soft mask 的圖片無法完整還原外觀，只能刪除或更換（面板會明示）；純色遮罩、向量圖形與小於約 2pt 或完全不可見的圖片不列入。原圖下方原本被遮住的文字或圖片無法還原；遮蓋只是視覺修正，原圖像素底層可能仍可提取，要徹底移除請勾選「強力清除」。</p></details>' +
         '</div></div>'+
         '</div>';
       break;
@@ -2799,7 +2817,7 @@ function bindOptionEvents(t){
       };
       var move=function(ev){
         if(ev.pointerId!==e.pointerId) return;
-        if(freeState.tool!=='text'){
+        if(freeState.tool!=='text'&&freeState.tool!=='mask'){
           /* 勾選／圈選：手機拖曳平移，點一下才放置；
              桌面未選取物件時同理拖曳平移，不誤觸新增勾選／圈選 */
           if(isTouch||freePanReady()) panMove(ev);
@@ -2811,7 +2829,7 @@ function bindOptionEvents(t){
         var r={x:Math.max(0,Math.min(start.x,cur.x)),y:Math.max(0,Math.min(start.y,cur.y))};
         r.w=Math.min(size.w-r.x,Math.abs(cur.x-start.x));
         r.h=Math.min(size.h-r.y,Math.abs(cur.y-start.y));
-        dragRect=snapFreeRect(r);
+        dragRect=freeState.tool==='mask'?snapMaskRect(r):snapFreeRect(r);
         if(!rubber){
           rubber=document.createElement('div');
           rubber.className='free-rubber';
@@ -2823,8 +2841,10 @@ function bindOptionEvents(t){
         rubber.style.top=(dragRect.y*s)+'px';
         rubber.style.width=(dragRect.w*s)+'px';
         rubber.style.height=(dragRect.h*s)+'px';
-        rubber.firstChild.textContent='空格 '+Math.round(dragRect.w)+'×'+Math.round(dragRect.h)+
-          ' pt · 字級約 '+freeSizeFromBoxH(dragRect.h)+' pt';
+        rubber.firstChild.textContent=freeState.tool==='mask'
+          ?'清除遮罩 '+Math.round(dragRect.w)+'×'+Math.round(dragRect.h)+' pt'
+          :'空格 '+Math.round(dragRect.w)+'×'+Math.round(dragRect.h)+
+            ' pt · 字級約 '+freeSizeFromBoxH(dragRect.h)+' pt';
         var guidesChanged=JSON.stringify(dragRect.guides)!==JSON.stringify(freeState.snapGuides);
         showSnapGuides(dragRect.guides,true);
         if(guidesChanged) renderFreeAnnotations();
@@ -2833,7 +2853,15 @@ function bindOptionEvents(t){
         if(ev.pointerId!==e.pointerId) return;
         cleanup();
         if(panned) return;
-        if(dragRect&&dragRect.w>=20&&dragRect.h>=9){
+        if(freeState.tool==='mask'){
+          if(dragRect&&dragRect.w>=3&&dragRect.h>=3){
+            if(dragRect.guides.length) showSnapGuides(dragRect.guides,false);
+            addMaskAnnotation(dragRect.x,dragRect.y,dragRect.w,dragRect.h);
+          }else{
+            if(freeState.snapGuides.length){ freeState.snapGuides=[]; renderFreeAnnotations(); }
+            addMaskAnnotation(start.x-28,start.y-9,56,18);
+          }
+        }else if(dragRect&&dragRect.w>=20&&dragRect.h>=9){
           if(dragRect.guides.length) showSnapGuides(dragRect.guides,false);
           addFreeAnnotationBox(dragRect.x,dragRect.y,dragRect.w,dragRect.h);
         }else{
@@ -3759,7 +3787,7 @@ function resetFormState(){
   formState={fields:[], mode:'fields', hasFields:false, entryId:null};
   freeState={entryId:null, ready:false, pdf:null, pdfjsUtil:null, pdfjsOps:null, pageGeometry:{}, coverSegs:{}, pageVectorPaths:{}, numPages:0, pageNum:1,
     pageSizes:{}, pageImages:{}, pageCanvases:{}, fragments:{}, annotations:[], images:{}, existingImages:{}, existingVectors:{}, existingImageCache:{}, selectedId:null,
-    tool:'text', zoom:1, pxPerPt:1, loading:false, lastText:null, defaultSize:12.5,
+    tool:'text', zoom:1, pxPerPt:1, loading:false, lastText:null, defaultSize:12.5, lastMaskMode:'sample',
     symbolFonts:null, symbolScanDone:false,
     /* 格線吸附預設關閉：點哪放哪，需要對齊格線時再開啟 */
     snapEnabled:false, snapTargets:{}, snapGuides:[], snapGuideTimer:null};
@@ -4107,6 +4135,10 @@ function ensurePackagedFontsLoaded(){
   packagedFontsPromise=Promise.all(jobs).then(function(){
     /* 載入前量測到的符號字形快取可能用了退回字型，清掉重測 */
     if(typeof checkGlyphCache!=='undefined') checkGlyphCache={};
+    if(typeof freeTextCanvasCache!=='undefined') freeTextCanvasCache={};
+    if(freeState&&freeState.ready&&
+       typeof renderFreeAnnotations==='function')
+      renderFreeAnnotations();
   }).catch(function(){});
   return packagedFontsPromise;
 }
@@ -4249,7 +4281,7 @@ function setFormMode(mode){
    範圍；點一下才選取／放置。已選取物件時拖標記移動標記。 */
 function freePanReady(){
   return !!(freeState.ready&&freeState.tool!=='text'&&
-    !freeState.selectedId);
+    freeState.tool!=='mask'&&!freeState.selectedId);
 }
 function updateFreePanCursor(){
   var stage=$('#freeStage');
@@ -11253,6 +11285,12 @@ function protectCovers(pageNum,covers,existingLines,opts){
                (s.y-half-0.25)-cv.y>=2){
         /* 下格線在遮蓋下緣帶：遮蓋縮到線上，不吃下緣線與鄰格 */
         cv.h=(s.y-half-0.25)-cv.y;
+      }else if(s.x1>=cv.x-0.6&&s.x2<=cv.x+cv.w+0.6&&
+               s.y-cv.y>2&&cv.y+cv.h-s.y>2){
+        /* 線段完全落在遮蓋內部且不在邊緣：多半是被遮蓋文字
+           的字形筆畫被影像偵測誤判成格線（如「下」的豎筆），
+           重繪會把筆畫畫回來變成刪不掉的直槓／橫槓，不重繪。
+           真格線必延伸出遮蓋範圍或貼在遮蓋邊緣，不受影響。 */
       }else{
         redraw.push({type:'h',y:s.y,
           x1:Math.max(s.x1,cv.x-0.6),x2:Math.min(s.x2,cv.x+cv.w+0.6),
@@ -11274,6 +11312,10 @@ function protectCovers(pageNum,covers,existingLines,opts){
       }else if(!noClip&&throughV&&rel>0.70&&s.x<cv.x+cv.w&&
                (s.x-half-0.25)-cv.x>=2){
         cv.w=(s.x-half-0.25)-cv.x;
+      }else if(s.y1>=cv.y-0.6&&s.y2<=cv.y+cv.h+0.6&&
+               s.x-cv.x>2&&cv.x+cv.w-s.x>2){
+        /* 同上：完全落在遮蓋內部的垂直段是字形豎筆誤判，
+           不重繪，避免改字後留下刪不掉的直槓 */
       }else{
         redraw.push({type:'v',x:s.x,
           y1:Math.max(s.y1,cv.y-0.6),y2:Math.min(s.y2,cv.y+cv.h+0.6),
@@ -12525,20 +12567,96 @@ function addFreeAnnotationBox(x,y,w,h){
   if(ta) ta.focus();
   return ann;
 }
+/* 清除遮罩框緣吸附：吸附到格線內側（線寬外緣再留 0.3pt），
+   遮罩精確蓋到格線邊、不吃掉相鄰格線本身；吸附關閉時
+   完全依拖曳範圍，邊界逐 pt 精確。 */
+function snapMaskRect(r){
+  var out={x:r.x,y:r.y,w:r.w,h:r.h,guides:[]};
+  if(!freeState.snapEnabled) return out;
+  var targets=detectSnapTargets(freeState.pageNum);
+  if(!targets) return out;
+  var thr=8,right=r.x+r.w,bottom=r.y+r.h;
+  var bestL=null,bestR=null,bestT=null,bestB=null;
+  targets.v.forEach(function(line){
+    if(r.y+r.h<line.y1-8||r.y>line.y2+8) return;
+    var dl=Math.abs(line.x-r.x),dr=Math.abs(line.x-right);
+    if(dl<=thr&&(!bestL||dl<bestL.d))
+      bestL={x:(line.xMax!==undefined?line.xMax:line.x)+0.3,d:dl,line:line};
+    if(dr<=thr&&(!bestR||dr<bestR.d))
+      bestR={x:(line.xMin!==undefined?line.xMin:line.x)-0.3,d:dr,line:line};
+  });
+  targets.h.forEach(function(line){
+    if(r.x+r.w<line.x1-8||r.x>line.x2+8) return;
+    var dt=Math.abs(line.y-r.y),db=Math.abs(line.y-bottom);
+    if(dt<=thr&&(!bestT||dt<bestT.d))
+      bestT={y:(line.yMax!==undefined?line.yMax:line.y)+0.3,d:dt,line:line};
+    if(db<=thr&&(!bestB||db<bestB.d))
+      bestB={y:(line.yMin!==undefined?line.yMin:line.y)-0.3,d:db,line:line};
+  });
+  if(bestL&&right-bestL.x>=3){ out.w=right-bestL.x; out.x=bestL.x;
+    out.guides.push({type:'v',x:bestL.line.x,y1:bestL.line.y1,y2:bestL.line.y2}); }
+  if(bestR&&bestR.x-out.x>=3){ out.w=bestR.x-out.x;
+    out.guides.push({type:'v',x:bestR.line.x,y1:bestR.line.y1,y2:bestR.line.y2}); }
+  if(bestT&&bottom-bestT.y>=3){ out.h=bottom-bestT.y; out.y=bestT.y;
+    out.guides.push({type:'h',y:bestT.line.y,x1:bestT.line.x1,x2:bestT.line.x2}); }
+  if(bestB&&bestB.y-out.y>=3){ out.h=bestB.y-out.y;
+    out.guides.push({type:'h',y:bestB.line.y,x1:bestB.line.x1,x2:bestB.line.x2}); }
+  return out;
+}
+/* 清除遮罩：背景色矩形，層級在原文件（與改字遮蓋還原線）
+   之上、新增文字之下。匯出先畫遮罩再畫文字，被蓋住的
+   線條、雜物與無法刪除的物件不會印出；邊界即拖曳範圍，
+   不外擴、不吃相鄰格線。顏色預設取樣周圍背景（有底色
+   的格子取到底色），也可改純白；移動／縮放後自動重新
+   取樣（純白模式不取樣）。 */
+function addMaskAnnotation(x,y,w,h){
+  var size=freePageSize(freeState.pageNum);
+  w=Math.max(2,Math.min(size.w,w));
+  h=Math.max(2,Math.min(size.h,h));
+  x=Math.max(0,Math.min(size.w-w,x));
+  y=Math.max(0,Math.min(size.h-h,y));
+  var mode=freeState.lastMaskMode==='white'?'white':'sample';
+  var ann={id:++freeAnnSeq,page:freeState.pageNum,type:'mask',
+    x:Math.round(x*10)/10,y:Math.round(y*10)/10,
+    w:Math.round(w*10)/10,h:Math.round(h*10)/10,
+    text:'',size:12.5,spacing:0,color:'black',colorHex:null,bold:false,
+    thickness:2,font:'default',fit:false,fitWidth:0,fitCount:0,boxH:0,
+    maskColorMode:mode,
+    coverColor:mode==='white'?'#ffffff'
+      :sampleBgColor(freeState.pageNum,{x:x,y:y,w:w,h:h})};
+  freeState.annotations.push(ann);
+  freeState.selectedId=ann.id;
+  renderFreeAnnotations();
+  renderFreePanel();
+  updateFreeNav();
+  histCommit('新增清除遮罩');
+  setStatus('已新增清除遮罩（'+Math.round(ann.w)+'×'+Math.round(ann.h)+
+    ' pt，'+(mode==='white'?'純白':'背景取樣 '+ann.coverColor)+
+    '）。遮罩在新增文字下方，被蓋住的線條雜物不會印出；拖移移動、拖四角圓點縮放。','ok');
+  return ann;
+}
+function resampleMaskColor(ann){
+  if(!ann||ann.type!=='mask'||ann.maskColorMode==='white') return;
+  ann.coverColor=sampleBgColor(ann.page,
+    {x:ann.x,y:ann.y,w:ann.w,h:ann.h});
+}
 function deleteFreeAnnotation(id){
   var target=freeState.annotations.find(function(a){return a.id===id;});
   freeState.annotations=freeState.annotations.filter(function(a){return a.id!==id;});
   if(freeState.selectedId===id) freeState.selectedId=null;
   renderFreeAnnotations(); renderFreePanel(); updateFreeNav();
-  histCommit(target&&target.type==='edit'
+  histCommit(target&&target.type==='mask'?'刪除清除遮罩'
+    :(target&&target.type==='edit'
     ?'取消修改（還原原文）'
     :(target&&target.origVector?'取消修改（還原原圖形）'
-      :(target&&target.origImage?'取消修改（還原原圖）':'刪除標記')));
+      :(target&&target.origImage?'取消修改（還原原圖）':'刪除標記'))));
   setStatus(target&&target.origVector
     ?'已取消修改，向量圖形恢復原貌。'
     :(target&&target.origImage
     ?'已取消修改，原圖恢復原貌。'
-    :'已刪除標記。點頁面空白處可新增，或點其他標記繼續編輯。'),'ok');
+    :(target&&target.type==='mask'
+      ?'已刪除清除遮罩，被蓋住的內容恢復顯示。'
+      :'已刪除標記。點頁面空白處可新增，或點其他標記繼續編輯。')),'ok');
 }
 function duplicateFreeAnnotation(id){
   var src=freeState.annotations.find(function(a){return a.id===id;});
@@ -12572,11 +12690,15 @@ function duplicateFreeAnnotation(id){
       copy.initW=copy.w; copy.initH=copy.h;
     }
     copy.x+=12; copy.y+=12;
+    if(copy.type==='mask') resampleMaskColor(copy);
     freeState.annotations.push(copy);
     freeState.selectedId=copy.id;
     renderFreeAnnotations(); renderFreePanel(); updateFreeNav();
-    histCommit(src.origVector?'複製既有向量圖形':(src.origImage?'複製既有圖片':'複製標記'));
-    setStatus('已複製標記，拖移或用方向鍵微調到新位置。','ok');
+    histCommit(src.type==='mask'?'複製清除遮罩'
+      :(src.origVector?'複製既有向量圖形':(src.origImage?'複製既有圖片':'複製標記')));
+    setStatus(src.type==='mask'
+      ?'已複製清除遮罩，拖移或用方向鍵微調到新位置。'
+      :'已複製標記，拖移或用方向鍵微調到新位置。','ok');
     var dupTa=$('#faText');
     if(dupTa&&!freeTouchSemantics()){ dupTa.focus(); dupTa.select(); }
   };
@@ -12606,8 +12728,9 @@ function nudgeFreeAnnotation(dx,dy){
   var size=freePageSize(ann.page);
   ann.x=Math.max(0,Math.min(size.w-4,ann.x+dx));
   ann.y=Math.max(0,Math.min(size.h-4,ann.y+dy));
+  resampleMaskColor(ann);
   renderFreeAnnotations();
-  histCommit('微調位置');
+  histCommit(ann.type==='mask'?'微調遮罩位置':'微調位置');
 }
 /* ---- 插入圖片（簽名／印章／照片） ----
    圖片像素存在 freeState.images（imgId 參照），標記只存位置
@@ -13274,7 +13397,7 @@ function renderFreeAnnotations(){
   var stage=$('#freeStage');
   updateFreePanCursor();
   if(!stage||!freeState.ready) return;
-  $$('.free-ann,.free-existing,.free-existing-image,.free-existing-vector,.free-cover,.free-cover-line,.free-replay,.free-snap-guide',stage).forEach(function(el){ el.remove(); });
+  $$('.free-ann,.free-existing,.free-existing-image,.free-existing-vector,.free-cover,.free-cover-line,.free-replay,.free-snap-guide,.free-mask-handle',stage).forEach(function(el){ el.remove(); });
   var s=freeState.pxPerPt;
   /* 修改既有文字模式：列出可點選的既有圖片與既有文字片段 */
   if(freeState.tool==='existing'){
@@ -13510,6 +13633,10 @@ function renderFreeAnnotations(){
       cover.style.width=(cv.w*s)+'px';
       cover.style.height=(cv.h*s)+'px';
       cover.style.background=ann.coverColor||'#ffffff';
+      /* 改字遮蓋層只在「修改既有文字」工具攔截點選（選取
+         遮蓋取消刪除等）；文字／勾選／圈選／遮罩工具點哪
+         放哪，常要在改字區域上加遮罩或新文字，不被攔截 */
+      cover.style.pointerEvents=freeState.tool==='existing'?'auto':'none';
       cover.title=ann.origImage
         ?(ann.origVector
           ?(ann.deleted?'已標記刪除既有向量圖形（遮蓋原位置）':'遮蓋向量圖形原位置')
@@ -13599,13 +13726,39 @@ function renderFreeAnnotations(){
       appendCoverLineDiv(stage,ln,s);
     });
   });
+  /* 清除遮罩層：遮蓋、向量重播與還原線之後、新增文字之前。
+     遮罩範圍內的原向量線即使被重播也被遮罩蓋住不印出；
+     新增文字／勾選／圖片在遮罩之上。非遮罩工具時不攔截
+     點選，點遮罩上可直接新增文字。 */
+  freeState.annotations.filter(function(a){
+    return a.page===freeState.pageNum&&a.type==='mask';
+  }).forEach(function(ann){
+    var mel=document.createElement('div');
+    mel.className='free-ann free-ann-mask'+
+      (ann.id===freeState.selectedId?' selected':'');
+    mel.setAttribute('data-ann',ann.id);
+    mel.style.left=(ann.x*s)+'px';
+    mel.style.top=(ann.y*s)+'px';
+    mel.style.width=(ann.w*s)+'px';
+    mel.style.height=(ann.h*s)+'px';
+    mel.style.background=ann.coverColor||'#ffffff';
+    mel.style.pointerEvents=freeState.tool==='mask'?'auto':'none';
+    mel.title='清除遮罩（'+Math.round(ann.w)+'×'+Math.round(ann.h)+
+      ' pt）：蓋掉線條雜物不印出，新增文字在遮罩上方；拖移移動、拖四角圓點縮放';
+    stage.appendChild(mel);
+    bindFreeAnnEvents(mel,ann);
+  });
   freeState.annotations.filter(function(a){return a.page===freeState.pageNum;}).forEach(function(ann){
+    if(ann.type==='mask') return;
     if(ann.type==='edit'&&(!ann.modified||ann.deleted||!ann.text)) return;
     /* 既有圖片僅選取未修改時只顯示選取框；已標記刪除只顯示遮蓋 */
     if(isPendingOrigImage(ann)) return;
     if(ann.origImage&&ann.deleted) return;
     var el=document.createElement('div');
     el.className='free-ann free-ann-'+ann.type+(ann.id===freeState.selectedId?' selected':'');
+    /* 遮罩工具：文字／勾選／圖片不攔截拖曳，框選遮罩可
+       直接從標記上開始拖（要移動標記先切回對應工具） */
+    if(freeState.tool==='mask') el.style.pointerEvents='none';
     el.setAttribute('data-ann',ann.id);
     el.style.left=(ann.x*s)+'px';
     el.style.top=(ann.y*s)+'px';
@@ -13646,43 +13799,29 @@ function renderFreeAnnotations(){
       el.style.fontWeight=ann.bold?'700':'400';
       el.style.fontFamily=freeFontStack(ann.font);
       el.style.lineHeight=layout.lineHeight;
-      el.style.minHeight=(Math.max(layout.lines.length*layout.size*layout.lineHeight,ann.boxH||0)*s)+'px';
-      if(layout.cellCenters){
-        el.style.letterSpacing='0px';
-        el.style.width=(freeLineWidth(ann,layout,layout.lines[0]||'')*s)+'px';
-        el.style.minHeight=(layout.size*layout.lineHeight*s)+'px';
-        freeChars(layout.lines[0]||'').forEach(function(ch,ci){
-          var cellSpan=document.createElement('span');
-          cellSpan.style.position='absolute';
-          cellSpan.style.left=((layout.cellCenters[ci]-
-            (layout.cellPitch||layout.size)/2)*s)+'px';
-          cellSpan.style.top='0px';
-          cellSpan.style.width=((layout.cellPitch||layout.size)*s)+'px';
-          cellSpan.style.textAlign='center';
-          cellSpan.textContent=ch===' '?'\u00a0':ch;
-          el.appendChild(cellSpan);
-        });
-      }else if(layout.fit){
-        el.classList.add('free-ann-fit');
-        el.style.letterSpacing='0px';
-        el.style.width=((ann.fitWidth||layout.cellW*layout.cells)*s)+'px';
-        if(ann.text){
-          layout.lines.forEach(function(line,li){
-            if(li>0) el.appendChild(document.createElement('br'));
-            freeChars(line).forEach(function(ch){
-              var cell=document.createElement('span');
-              cell.className='free-cell';
-              cell.style.width=(layout.cellW*s)+'px';
-              cell.textContent=ch===' '?'\u00a0':ch;
-              el.appendChild(cell);
-            });
-          });
-        }
+      /* 預覽與匯出共用同一張 canvas（freeTextCanvasFor），
+         基線 ann.y+字級完全一致，不再用 CSS 行盒排版
+         （字型 ascent 差異曾造成產出文字比預覽偏下）。
+         FIT／逐格置中／字元間距皆由同一排版計算。 */
+      var textW=layout.fit?(ann.fitWidth||layout.cellW*layout.cells)
+        :Math.max.apply(null,layout.lines.map(function(line){
+            return freeLineWidth(ann,layout,line);
+          }).concat([8]));
+      el.style.width=(textW*s)+'px';
+      el.style.height=(Math.max(
+        layout.lines.length*layout.size*layout.lineHeight,
+        ann.boxH||0)*s)+'px';
+      if(layout.fit) el.classList.add('free-ann-fit');
+      if(ann.text){
+        var timg=freeTextCanvasFor(ann,layout);
+        var tcv=timg.canvas;
+        tcv.className='free-text-canvas';
+        tcv.style.width=(timg.widthPt*s)+'px';
+        tcv.style.height=(timg.heightPt*s)+'px';
+        tcv.style.marginLeft=(-timg.padX*s)+'px';
+        tcv.style.marginTop=(-timg.padTop*s)+'px';
+        el.appendChild(tcv);
       }else{
-        el.style.letterSpacing=((ann.spacing||0)*s)+'px';
-        el.textContent=ann.text;
-      }
-      if(!ann.text){
         var ph=document.createElement('span');
         ph.style.color='var(--muted)'; ph.style.opacity='.75';
         ph.textContent='輸入文字';
@@ -13751,6 +13890,29 @@ function renderFreeAnnotations(){
     stage.appendChild(el);
     bindFreeAnnEvents(el,ann);
   });
+  /* 選取中遮罩的四角縮放把手：獨立覆蓋層（z8），
+     不被遮罩上方的新增文字蓋住，隨時拖得到 */
+  var selMask=freeState.annotations.find(function(a){
+    return a.page===freeState.pageNum&&a.type==='mask'&&
+      a.id===freeState.selectedId;
+  });
+  if(selMask){
+    [['tl',selMask.x,selMask.y,'nwse-resize'],
+     ['tr',selMask.x+selMask.w,selMask.y,'nesw-resize'],
+     ['bl',selMask.x,selMask.y+selMask.h,'nesw-resize'],
+     ['br',selMask.x+selMask.w,selMask.y+selMask.h,'nwse-resize']
+    ].forEach(function(corner){
+      var mh=document.createElement('div');
+      mh.className='free-mask-handle';
+      mh.setAttribute('data-maskhandle',corner[0]);
+      mh.title='拖拉調整清除遮罩大小（對角固定）';
+      mh.style.left=(corner[1]*s)+'px';
+      mh.style.top=(corner[2]*s)+'px';
+      mh.style.cursor=corner[3];
+      stage.appendChild(mh);
+      bindMaskHandle(mh,selMask,corner[0]);
+    });
+  }
   /* 吸附提示線 */
   (freeState.snapGuides||[]).forEach(function(g){
     var guide=document.createElement('div');
@@ -13765,6 +13927,63 @@ function renderFreeAnnotations(){
       guide.style.height=((g.y2-g.y1)*s)+'px';
     }
     stage.appendChild(guide);
+  });
+}
+/* 清除遮罩四角縮放：對角固定、寬高獨立調整（不鎖比例），
+   最小 2pt、不超出頁面；放開後背景取樣模式重新取樣。
+   雙指捏合開始時還原，不留半成品。 */
+function bindMaskHandle(handle,ann,corner){
+  handle.addEventListener('pointerdown',function(e){
+    if(e.button!==undefined&&e.button!==0) return;
+    e.preventDefault(); e.stopPropagation();
+    histSeal();
+    blurFreePanelInput();
+    var wrapEl=$('#freeStageWrap');
+    try{ if(wrapEl) wrapEl.setPointerCapture(e.pointerId); }catch(_){}
+    var startX=e.clientX,startY=e.clientY;
+    var orig={x:ann.x,y:ann.y,w:ann.w,h:ann.h};
+    var size=freePageSize(ann.page);
+    var move=function(ev){
+      if(ev.pointerId!==e.pointerId) return;
+      var dx=(ev.clientX-startX)/freeState.pxPerPt;
+      var dy=(ev.clientY-startY)/freeState.pxPerPt;
+      var x0=orig.x,y0=orig.y,x1=orig.x+orig.w,y1=orig.y+orig.h;
+      if(corner==='tl'||corner==='bl') x0=Math.max(0,Math.min(x1-2,orig.x+dx));
+      else x1=Math.max(x0+2,Math.min(size.w,orig.x+orig.w+dx));
+      if(corner==='tl'||corner==='tr') y0=Math.max(0,Math.min(y1-2,orig.y+dy));
+      else y1=Math.max(y0+2,Math.min(size.h,orig.y+orig.h+dy));
+      ann.x=Math.round(x0*10)/10; ann.y=Math.round(y0*10)/10;
+      ann.w=Math.round((x1-x0)*10)/10; ann.h=Math.round((y1-y0)*10)/10;
+      renderFreeAnnotations();
+      var mw=$('#faMaskW'),mh2=$('#faMaskH');
+      if(mw) mw.value=ann.w;
+      if(mh2) mh2.value=ann.h;
+    };
+    var cleanup=function(){
+      document.removeEventListener('pointermove',move);
+      document.removeEventListener('pointerup',up);
+      document.removeEventListener('pointercancel',cancel);
+      clearFreeSingle(e.pointerId);
+    };
+    var up=function(ev){
+      if(ev.pointerId!==e.pointerId) return;
+      cleanup();
+      if(ann.x!==orig.x||ann.y!==orig.y||
+         ann.w!==orig.w||ann.h!==orig.h){
+        resampleMaskColor(ann);
+        renderFreeAnnotations(); renderFreePanel();
+        histCommit('調整清除遮罩大小');
+      }
+    };
+    var cancel=function(){
+      cleanup();
+      ann.x=orig.x; ann.y=orig.y; ann.w=orig.w; ann.h=orig.h;
+      renderFreeAnnotations(); renderFreePanel();
+    };
+    registerFreeSingle(e.pointerId,cancel);
+    document.addEventListener('pointermove',move);
+    document.addEventListener('pointerup',up);
+    document.addEventListener('pointercancel',cancel);
   });
 }
 function bindFreeAnnEvents(el,ann){
@@ -13979,8 +14198,14 @@ function bindFreeAnnEvents(el,ann){
          Math.abs(ann.size-orig.size)>0.001||
          Math.abs((ann.fitWidth||0)-orig.fitWidth)>0.001||
          Math.abs((ann.boxH||0)-orig.boxH)>0.001||
-         !!ann.fit!==orig.fit||!!ann.modified!==orig.modified)
-        histCommit(isHandle?'調整標記大小':'移動標記');
+         !!ann.fit!==orig.fit||!!ann.modified!==orig.modified){
+        if(ann.type==='mask'){
+          resampleMaskColor(ann);
+          renderFreeAnnotations(); renderFreePanel();
+        }
+        histCommit(ann.type==='mask'?'移動清除遮罩'
+          :(isHandle?'調整標記大小':'移動標記'));
+      }
     };
     /* 雙指捏合開始：還原拖移前的位置／大小／修改狀態，不留半成品 */
     var cancel=function(){
@@ -14134,7 +14359,9 @@ function renderFreePanel(){
         ?'在空格上按住拖曳框選空格範圍，字級與間距自動算好（FIT）；一般欄位點一下空白處新增文字框。也可以點已有的標記來編輯、拖移。'
         :(freeState.tool==='check'
            ?'點 □ 方框上或附近新增 ✓，會自動吸附置中並配合方框大小；無方框處依鄰近文字大小新增。也可以點已有的標記來編輯、拖移。'
-           :'在頁面預覽點一下空白處新增圈選，或點已有的標記來編輯、拖移。'))+
+           :(freeState.tool==='mask'
+              ?'在頁面上拖曳框選要蓋掉的線條、雜物或無法刪除的物件，點一下放預設大小遮罩。遮罩在新增文字下方，被蓋住的內容不會印出；點已有遮罩可拖移、縮放或刪除。'
+              :'在頁面預覽點一下空白處新增圈選，或點已有的標記來編輯、拖移。')))+
       '</p>'+
       (freeState.tool==='text'
         ?'<div class="field"><label for="faDefaultSize">預設字型大小：<span id="faDefaultSizeVal">'+freeState.defaultSize+'</span> pt</label>'+
@@ -14155,7 +14382,7 @@ function renderFreePanel(){
   var symEdit=ann.type==='edit'&&ann.symbol&&isFreeSymbolText(ann.text);
   var inkUse=symbolInkUse(ann);
   ann._panelInk=inkUse;
-  var title={text:'文字框',check:'✓ 勾選',ellipse:'圈選',
+  var title={text:'文字框',check:'✓ 勾選',ellipse:'圈選',mask:'清除遮罩',
     image:(ann.origVector?'既有向量圖形':(ann.origImage?'既有圖片':'圖片')),
     edit:(symEdit?'既有符號':'既有文字')}[ann.type];
   var html='<p class="fp-title">編輯'+title+'（第 '+ann.page+' 頁）</p>';
@@ -14319,6 +14546,23 @@ function renderFreePanel(){
           ' 文字字形渲染，純黑高解析，放大不灰不鋸齒；改字型或粗體可換字形。'+
           '點 □ 方框新增時自動置中並配合框大小，大小滑桿保持中心不動。';
       })()+'</p>';
+  }else if(ann.type==='mask'){
+    html+='<p style="margin:0 0 8px">遮罩範圍 '+ann.w+' × '+ann.h+
+      ' pt · '+(ann.maskColorMode==='white'?'純白'
+        :'背景取樣 '+esc(ann.coverColor||'#ffffff'))+'</p>'+
+      '<div class="cols">'+
+      '<div class="field"><label for="faMaskW">遮罩寬度 pt</label>'+
+      '<input type="number" id="faMaskW" min="2" step="0.5" value="'+ann.w+'"></div>'+
+      '<div class="field"><label for="faMaskH">遮罩高度 pt</label>'+
+      '<input type="number" id="faMaskH" min="2" step="0.5" value="'+ann.h+'"></div></div>'+
+      '<div class="field"><span class="lbl" style="display:block;font-weight:700;font-size:14.5px;margin-bottom:6px">遮罩顏色</span>'+
+      '<div class="seg" role="radiogroup" aria-label="遮罩顏色">'+
+      '<label><input type="radio" name="faMaskColor" value="sample"'+
+      (ann.maskColorMode!=='white'?' checked':'')+'> 背景取樣</label>'+
+      '<label><input type="radio" name="faMaskColor" value="white"'+
+      (ann.maskColorMode==='white'?' checked':'')+'> 純白</label></div></div>'+
+      '<div class="fp-row" style="margin-top:0"><button type="button" class="btn" id="faMaskResample">重新取樣背景</button></div>'+
+      '<p class="hint">遮罩層級在原文件之上、新增文字之下：匯出先畫遮罩再畫文字，被蓋住的線條、雜物與無法刪除的物件不會印出，文字在遮罩上方正常顯示。拖移遮罩移動、拖四角圓點縮放，或用上方寬高與微調逐 pt 對位；邊界精確只蓋框內，不吃相鄰格線。背景取樣依遮罩周圍底色自動配色（有底色的格子取到底色），移動／縮放後自動重新取樣。遮罩只是視覺遮蓋，底層內容可能仍可提取，要徹底移除請勾選下方「強力清除」。</p>';
   }else if(ann.type==='ellipse'){
     html+='<div class="cols">'+
       '<div class="field"><label for="faW">圈選寬度：<span id="faWVal">'+Math.round(ann.w)+'</span> pt</label>'+
@@ -14391,7 +14635,7 @@ function renderFreePanel(){
       (ann.origImage&&!ann.replaced?'還原原始大小':'還原插入大小')+
       '</button></div>';
   }
-  html+='<div class="fp-row">'+((ann.type==='image'||
+  html+='<div class="fp-row">'+((ann.type==='image'||ann.type==='mask'||
       ((ann.type==='text'||ann.type==='edit')&&!symEdit))?''
     :freeColorSeg(ann.colorHex?'custom':ann.color))+nudgePadHtml()+'</div>'+
     '<div class="fp-row">';
@@ -14408,8 +14652,10 @@ function renderFreePanel(){
       '<button type="button" class="btn" id="faCancelEdit">取消修改（還原'+
       (ann.origVector?'原圖形':'原圖')+'）</button>';
   }else{
-    html+='<button type="button" class="btn" id="faDup">複製這個標記</button>'+
-      '<button type="button" class="btn" id="faDel">刪除這個標記</button>';
+    html+='<button type="button" class="btn" id="faDup">'+
+      (ann.type==='mask'?'複製這個遮罩':'複製這個標記')+'</button>'+
+      '<button type="button" class="btn" id="faDel">'+
+      (ann.type==='mask'?'刪除這個遮罩':'刪除這個標記')+'</button>';
   }
   html+='</div>'+
     '<p class="hint">點選頁面上的框後按 Delete 可直接刪除；正在輸入文字時 Delete 只刪字元（按 Esc 或點一下框離開輸入）。</p>';
@@ -14724,6 +14970,44 @@ function renderFreePanel(){
   if(hIn) hIn.addEventListener('input',function(){
     ann.h=+hIn.value; $('#faHVal').textContent=hIn.value; renderFreeAnnotations();
     histCommit('調整圈選高度','ellipseH:'+ann.id);
+  });
+  var maskWIn=$('#faMaskW'),maskHIn=$('#faMaskH');
+  if(maskWIn) maskWIn.addEventListener('input',function(){
+    var v=parseFloat(maskWIn.value);
+    if(!isFinite(v)||v<2) return;
+    var pgW=freePageSize(ann.page);
+    ann.w=Math.round(Math.min(v,pgW.w-ann.x)*10)/10;
+    resampleMaskColor(ann);
+    renderFreeAnnotations();
+    histCommit('調整清除遮罩寬度','maskW:'+ann.id);
+  });
+  if(maskHIn) maskHIn.addEventListener('input',function(){
+    var v=parseFloat(maskHIn.value);
+    if(!isFinite(v)||v<2) return;
+    var pgH=freePageSize(ann.page);
+    ann.h=Math.round(Math.min(v,pgH.h-ann.y)*10)/10;
+    resampleMaskColor(ann);
+    renderFreeAnnotations();
+    histCommit('調整清除遮罩高度','maskH:'+ann.id);
+  });
+  $$('input[name="faMaskColor"]',panel).forEach(function(r){
+    r.addEventListener('change',function(){
+      ann.maskColorMode=r.value==='white'?'white':'sample';
+      freeState.lastMaskMode=ann.maskColorMode;
+      if(ann.maskColorMode==='white') ann.coverColor='#ffffff';
+      else resampleMaskColor(ann);
+      renderFreeAnnotations(); renderFreePanel();
+      histCommit('調整遮罩顏色');
+    });
+  });
+  var maskResampleBtn=$('#faMaskResample');
+  if(maskResampleBtn) maskResampleBtn.addEventListener('click',function(){
+    ann.maskColorMode='sample';
+    freeState.lastMaskMode='sample';
+    resampleMaskColor(ann);
+    renderFreeAnnotations(); renderFreePanel();
+    histCommit('重新取樣遮罩背景');
+    setStatus('已重新取樣遮罩背景色：'+ann.coverColor+'。','ok');
   });
   $$('input[name="faColor"]',panel).forEach(function(r){
     r.addEventListener('change',function(){
@@ -15100,7 +15384,12 @@ function drawFreeImageAnn(PDFLib,doc,page,ann,cache){
    PNG 可確保顯示正確），同時寫入不可見文字層供提取／搜尋。
    scale=8（約 576dpi）：4 倍時放大檢視邊緣明顯鋸齒，8 倍後與向量
    原文並排也看不出差異；文字圖面積小，檔案增加有限。 */
-function renderFreeTextPng(ann){
+/* 文字渲染唯一來源：預覽與匯出共用同一張 canvas，基線固定
+   在 ann.y+字級（padTop 內縮後對齊）。舊版預覽用 CSS 行盒
+   排版，基線位置依字型 ascent/descent 與 line-height 計算，
+   與匯出基線差約 1–3pt，產出 PDF 文字比網頁預覽偏下；
+   改共用 canvas 後多字級多字型預覽與匯出像素一致。 */
+function renderFreeTextCanvas(ann){
   var scale=8;
   var layout=freeTextLayout(ann);
   var font=(ann.bold?'700 ':'400 ')+(layout.size*scale)+'px '+freeFontStack(ann.font);
@@ -15129,13 +15418,46 @@ function renderFreeTextPng(ann){
       if(p.ch!==' ') ctx.fillText(p.ch,cx,baselineY);
     });
   });
+  return {canvas:canvas,widthPt:widthPt,heightPt:heightPt,
+    padX:padX,padTop:padTop,layout:layout};
+}
+function renderFreeTextPng(ann){
+  var img=renderFreeTextCanvas(ann);
   return new Promise(function(resolve){
-    canvas.toBlob(function(blob){
+    img.canvas.toBlob(function(blob){
       blob.arrayBuffer().then(function(buf){
-        resolve({bytes:new Uint8Array(buf),widthPt:widthPt,heightPt:heightPt,padX:padX,padTop:padTop});
+        resolve({bytes:new Uint8Array(buf),widthPt:img.widthPt,
+          heightPt:img.heightPt,padX:img.padX,padTop:img.padTop});
       });
     },'image/png');
   });
+}
+/* 預覽文字 canvas 快取：拖移／縮放重繪不重渲染文字，
+   同內容同樣式的標記共用；快取 canvas 正在畫面上時複製
+   一份，避免 appendChild 把別的標記的文字搬走。 */
+var freeTextCanvasCache={};
+function freeTextCanvasFor(ann,layout){
+  var key=JSON.stringify([ann.text,layout.size,ann.spacing||0,
+    !!ann.bold,ann.font||'default',ann.color||'black',
+    ann.colorHex||'',!!ann.fit,ann.fitWidth||0,ann.fitCount||0,
+    layout.cellW||0,layout.cellCenters||null,
+    ann.lineHeightRatio||0]);
+  var hit=freeTextCanvasCache[key];
+  if(hit){
+    if(hit.canvas.parentNode&&hit.canvas.parentNode.isConnected){
+      var clone=document.createElement('canvas');
+      clone.width=hit.canvas.width; clone.height=hit.canvas.height;
+      clone.getContext('2d').drawImage(hit.canvas,0,0);
+      return {canvas:clone,widthPt:hit.widthPt,heightPt:hit.heightPt,
+        padX:hit.padX,padTop:hit.padTop,layout:layout};
+    }
+    return hit;
+  }
+  var img=renderFreeTextCanvas(ann);
+  if(Object.keys(freeTextCanvasCache).length>80)
+    freeTextCanvasCache={};
+  freeTextCanvasCache[key]=img;
+  return img;
 }
 function drawFreeTextVector(PDFLib,page,ann,fonts,opacity){
   var color=freePdfColor(PDFLib,ann.color,ann.colorHex);
@@ -15483,6 +15805,19 @@ function drawFreeAnnotations(PDFLib, doc, annotations, fonts){
       return drawGlyphBoxPdf(PDFLib,doc,page,gb.ln);
     });
   });
+  /* 清除遮罩：全部遮蓋、向量重播、還原線與框字形之後、
+     新增文字之前畫入。遮罩範圍內的原向量線即使已重播
+     也被遮罩蓋住、不會印出；邊界即遮罩矩形，不外擴、
+     不吃相鄰格線。 */
+  annotations.forEach(function(ann){
+    if(ann.type!=='mask') return;
+    var mpage=pages[ann.page-1];
+    if(!mpage) return;
+    var mpos=freeDisplayToPdf(mpage,ann.x,ann.y+ann.h);
+    mpage.drawRectangle({x:mpos.x,y:mpos.y,width:ann.w,height:ann.h,
+      color:hexToRgb(PDFLib,ann.coverColor||'#ffffff'),
+      rotate:PDFLib.degrees(mpos.rotation)});
+  });
   var imgEmbedCache={};
   annotations.forEach(function(ann){
     chain=chain.then(function(){
@@ -15565,9 +15900,10 @@ PROCESSORS.form=function(){
   var editAnns=annotations.filter(function(a){return a.type==='edit';});
   var origImgAnns=annotations.filter(function(a){
     return a.type==='image'&&a.origImage&&a.modified; });
+  var maskAnns=annotations.filter(function(a){return a.type==='mask';});
   var strongClearEl=$('#freeStrongClear');
   var strongClear=!!(strongClearEl&&strongClearEl.checked&&
-    (editAnns.length||origImgAnns.length));
+    (editAnns.length||origImgAnns.length||maskAnns.length));
   var hasFields=formState.fields.length>0;
   if(!hasFields&&!annotations.length)
     throw new Error('還沒有填寫任何內容。若此 PDF 沒有欄位，請在「自由填寫」點頁面空白處加字、打 ✓、圈選或插入圖片後再下載。');
@@ -15763,7 +16099,7 @@ PROCESSORS.form=function(){
       }).then(function(bytes){
         if(!strongClear) return bytes;
         var modifiedPages=[];
-        editAnns.concat(origImgAnns).forEach(function(a){
+        editAnns.concat(origImgAnns).concat(maskAnns).forEach(function(a){
           if(modifiedPages.indexOf(a.page)<0) modifiedPages.push(a.page);
         });
         return strongClearPages(PDFLib,bytes,modifiedPages);
@@ -15777,11 +16113,14 @@ PROCESSORS.form=function(){
           var ellipseCount=annotations.filter(function(a){return a.type==='ellipse';}).length;
           var imgCount=annotations.filter(function(a){
             return a.type==='image'&&!a.origImage; }).length;
+          var maskCount=maskAnns.length;
           var parts=[];
           if(textCount) parts.push(textCount+' 個文字框');
           if(checkCount) parts.push(checkCount+' 個 ✓');
           if(ellipseCount) parts.push(ellipseCount+' 個圈選');
           if(imgCount) parts.push(imgCount+' 張插入圖片');
+          if(maskCount) parts.push(maskCount+' 塊清除遮罩（蓋掉的線條雜物不會印出'+
+            (strongClear?'，並已強力清除轉成圖片':'')+'）');
           if(parts.length) summary.push('自由填寫 '+parts.join('、')+' 已直接寫入頁面（扁平化效果）');
         }
         if(editAnns.length){
@@ -15829,7 +16168,8 @@ PROCESSORS.form=function(){
               :'（遮蓋修正，原圖像素與原向量路徑底層可能仍可提取）'));
         }
         var clearedPages=strongClear
-          ?editAnns.concat(origImgAnns).map(function(a){return a.page;}):[];
+          ?editAnns.concat(origImgAnns).concat(maskAnns)
+            .map(function(a){return a.page;}):[];
         var textAnns=annotations.filter(function(a){
           return (a.type==='text'||a.type==='edit')&&a.text&&a.text.trim()&&!a.deleted&&
             !(a.type==='edit'&&a.symbol&&isFreeSymbolText(a.text))&&
