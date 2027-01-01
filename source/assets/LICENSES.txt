@@ -845,6 +845,33 @@ family names are PdfMetricSans, PdfMetricSerif and PdfMetricMono.
 Licensed under the SIL Open Font License, Version 1.1 (full text
 in the Noto Sans TC subset section above, same license).
 
+=== TW-Kai subset (全字庫正楷體, SIL Open Font License 1.1) ===
+The bundled PdfKaiTC font file (pdf-kai-tc.woff2) is a
+subset (Big5 character set, Latin, punctuation, bopomofo and common
+symbols; regular weight) of TW-Kai (全字庫正楷體) version
+11508.01 from the CNS11643 Chinese Standard Interchange Code
+full character set (全字庫), maintained by the Ministry of
+Digital Affairs (數位發展部), drawn to the Ministry of Education
+standard glyphs. It is used as the kai-style counterpart when
+DFKai-SB (標楷體) or a compatible kai font is not installed on
+the device (e.g. Android phones), so edited kai text keeps
+standard kai glyphs instead of falling back to a sans or
+serif/ming face. DFKai-SB itself is a commercial font licensed
+to Microsoft and cannot be bundled or redistributed; TW-Kai is
+the closest legally embeddable kai face, but it is not DFKai-SB.
+Source: https://www.cns11643.gov.tw/opendata/Fonts_Kai.zip
+(TW-Kai-98_1.ttf)
+(c)2026 Ministry of Digital Affairs. Users may choose either:
+1. Open Government Data License, version 1.0
+(https://data.gov.tw/license); or
+2. the SIL Open Font License, version 1.1
+(https://scripts.sil.org/OFL).
+This tool uses the SIL Open Font License, Version 1.1, copied in
+the Noto Sans TC subset section above (same license), with a FAQ
+at https://openfontlicense.org
+As a Modified Version, the subset does not use the Reserved Font
+Name; its internal family name is PdfKaiTC.
+
 === PDF.js standard fonts and CMaps (standard_fonts.zip, cmaps.zip) ===
 The 14 standard font files (LiberationSans *.ttf and Foxit *.pfb) and
 the 168 binary CMap files (*.bcmap) from pdfjs-dist 3.11.174 are
