@@ -102,6 +102,19 @@ input:not([type="checkbox"],[type="radio"],[type="file"]){min-height:var(--btn-h
   background:var(--surface2);border:1px solid var(--line);border-radius:12px;
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;
   line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+/* 返回防誤觸提示：貼底置中藥丸，不擋點按（pointer-events:none），
+   字級與按鈕一致、不用粗體；位置避開安全區、手機鍵盤與進度細條 */
+.exit-toast{position:fixed;left:50%;z-index:95;pointer-events:none;
+  bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + var(--kb-h,0px) + 18px);
+  transform:translate(-50%,12px);opacity:0;
+  background:var(--ink);color:var(--bg);
+  font-size:var(--btn-fs);font-weight:400;line-height:1.4;white-space:nowrap;
+  padding:10px 18px;border-radius:999px;box-shadow:var(--shadow);
+  transition:opacity .2s ease,transform .2s ease}
+.exit-toast.show{opacity:1;transform:translate(-50%,0)}
+body.progress-open .exit-toast{
+  bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + var(--kb-h,0px) + 74px)}
+@media (prefers-reduced-motion:reduce){.exit-toast{transition:none}}
 /* workspace */
 .back{display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--accent);
   font:inherit;font-size:var(--btn-fs);font-weight:400;cursor:pointer;padding:0 4px;min-height:var(--btn-h)}
@@ -20243,6 +20256,245 @@ window.addEventListener('resize',function(){
 document.addEventListener('dragend',function(){
   $$('.card.drop-over').forEach(function(c){ c.classList.remove('drop-over'); });
 });
+/* ============ 返回防誤觸：再按一下返回跳出 ============
+   手機瀏覽器誤按返回（系統返回鍵／手勢）會直接離開頁面，
+   填到一半的表單就沒了。做法：預先在歷史堆疊囤一排「哨兵」
+   條目，每次返回只退到下一個哨兵、觸發 popstate，頁面還在：
+   顯示「再按一下返回跳出」；3 秒內再按一次返回才真的離開，
+   逾時或點按頁面繼續操作就重置，下次返回重新警告。
+   哨兵不能在警告當下（popstate 裡）才補放：那時沒有使用者
+   啟用，瀏覽器的 history manipulation intervention 會把這種
+   條目視為可跳過，下一次返回直接跳過它離開頁面。
+   補放時機也不能用觸控的 pointerdown：依 HTML 規格，觸控的
+   pointerdown 不算 user activation（要 pointerup／touchend
+   才算）。Chromium 的 intervention 文件說點按後會追認先前
+   放的條目，所以 Chrome 照樣攔得住；Samsung Internet 推
+   測不追認——哨兵全在 pointerdown 放的話，三星按返回會整
+   排跳過、直接跳出，連警告都沒有（Lin 實測：Chrome 可
+   以、三星不行；無實體三星可驗證，機制為依規格與文件推
+   論，修法同時涵蓋同 URL 條目被整排跳過、pushState 被擋
+   等其他可能）。所以哨兵一律在規格
+   認定的 activation 事件當下補滿：pointerup／touchend（且
+   userActivation.isActive 為真，避免滑動捲頁的 touchend 誤
+   放、反而把整排標成可跳過）、click、mousedown、keydown；
+   pointerdown 只負責重置警告、不放哨兵。載入時也不先放：
+   沒點按過就按返回，瀏覽器本來就不允許攔截，先放只會留下
+   一顆無啟用的條目；第一次點按／打字就補滿 10 顆，足夠連
+   續多輪「警告→逾時→再警告」都不必中途點按。
+   每顆哨兵帶不同的 hash（#pdf-exit-guard-N）：條目 URL 彼此
+   不同，返回是一格一格退、三星的返回鍵不會把同 URL 的條目
+   整排跳過；萬一 popstate 沒觸發或 state 遺失，還能用
+   hashchange 與 hash 上的編號判斷退到第幾顆。pushState 若
+   被擋（例如某些瀏覽器開 file:// 單檔時丟 SecurityError），
+   退回用 location.hash 放哨兵，一樣產生歷史條目。
+   工具內「← 回到工具列表」是頁面內導航、不經歷史堆疊，不受
+   影響；授權彈窗開著時返回先關彈窗。 */
+var exitGuard={warnedAt:0,timer:null,leaving:false,draining:false,
+  toast:null,clearTimer:null,epoch:0,seq:0,target:10,suppressPop:0};
+function exitGuardHashSeq(){
+  var m=/^#pdf-exit-guard-(\d+)$/.exec(location.hash||'');
+  return m?parseInt(m[1],10):0;
+}
+function exitGuardPushOne(){
+  var next=exitGuard.seq+1;
+  try{
+    history.pushState({pdfExitGuard:true,seq:next},'',
+      '#pdf-exit-guard-'+next);
+    exitGuard.seq=next;
+    return true;
+  }catch(e){}
+  try{
+    /* pushState 被擋時改用 hash 導航放哨兵；先更新 seq，
+       之後觸發的 hashchange 會看到編號相同、自動忽略。
+       注意：Chromium 在 location.hash 賦值當下會同步觸發
+       popstate（state 為 null），不抑制的話 popstate 處理
+       會把 seq 打回 0、補哨兵迴圈永遠補不滿、頁面卡死；
+       suppressPop 計數就是擋這個自己觸發的 popstate，
+       逾時自動清掉，不會誤擋使用者真正的返回 */
+    exitGuard.seq=next;
+    exitGuard.suppressPop++;
+    location.hash='pdf-exit-guard-'+next;
+    setTimeout(function(){
+      if(exitGuard.suppressPop>0) exitGuard.suppressPop--;
+    },0);
+    return true;
+  }catch(e){
+    exitGuard.seq=next-1;
+    return false;
+  }
+}
+/* 這次事件能不能放哨兵：click／mousedown／keydown 本身就是
+   activation 事件，直接放；pointerup／touchend 可能是滑動捲
+   頁結束（沒有 activation），有 userActivation API 時先確認
+   isActive，避免放進無啟用的條目把整排標成可跳過 */
+function exitGuardMayPush(e){
+  if(e.type==='click'||e.type==='mousedown'||e.type==='keydown')
+    return true;
+  var ua=navigator.userActivation;
+  if(!ua) return true;
+  return !!ua.isActive;
+}
+/* 補滿哨兵：只能在使用者點按／打字的 activation 事件中呼叫 */
+function exitGuardTopUp(e){
+  if(exitGuard.leaving||!exitGuardMayPush(e)) return;
+  while(exitGuard.seq<exitGuard.target){
+    if(!exitGuardPushOne()) break;
+  }
+}
+function exitGuardShow(){
+  if(!exitGuard.toast){
+    var el=document.createElement('div');
+    el.className='exit-toast';
+    el.setAttribute('role','status');
+    el.setAttribute('aria-live','polite');
+    document.body.appendChild(el);
+    exitGuard.toast=el;
+  }
+  if(exitGuard.clearTimer){ clearTimeout(exitGuard.clearTimer); exitGuard.clearTimer=null; }
+  exitGuard.toast.textContent='再按一下返回跳出';
+  void exitGuard.toast.offsetWidth; /* 先套用初始樣式，淡入才會動 */
+  exitGuard.toast.classList.add('show');
+}
+function exitGuardHide(){
+  if(!exitGuard.toast) return;
+  exitGuard.toast.classList.remove('show');
+  if(exitGuard.clearTimer) clearTimeout(exitGuard.clearTimer);
+  exitGuard.clearTimer=setTimeout(function(){
+    if(exitGuard.toast&&!exitGuard.toast.classList.contains('show'))
+      exitGuard.toast.textContent='';
+  },300);
+}
+function exitGuardReset(){
+  exitGuard.warnedAt=0;
+  if(exitGuard.timer){ clearTimeout(exitGuard.timer); exitGuard.timer=null; }
+  exitGuardHide();
+}
+function exitGuardWarn(){
+  exitGuard.warnedAt=Date.now();
+  exitGuardShow();
+  if(exitGuard.timer) clearTimeout(exitGuard.timer);
+  exitGuard.timer=setTimeout(exitGuardReset,3000);
+}
+/* 退／進到第 landed 顆哨兵（0＝本頁最初條目）時的共同處理，
+   popstate 與 hashchange 都走這裡 */
+function exitGuardTraversed(landed){
+  var prev=exitGuard.seq;
+  exitGuard.seq=landed;
+  /* 前進回到哨兵條目：防誤觸本來就還在，重置警告即可 */
+  if(landed>prev){ exitGuardReset(); return; }
+  /* 離開失敗後退回最底層（見下）：只是定位，不警告 */
+  if(exitGuard.draining){ exitGuard.draining=false; return; }
+  if(exitGuard.leaving) return;
+  /* 授權彈窗開著：返回先關彈窗，不算要跳出；消耗掉的哨兵
+     等下次點按頁面時補滿，沒補滿前連續返回仍會先警告 */
+  var lic=document.getElementById('licensesBackdrop');
+  if(lic){
+    exitGuardReset();
+    var closeBtn=lic.querySelector('#licensesClose');
+    if(closeBtn) closeBtn.click(); else lic.remove();
+    return;
+  }
+  if(exitGuard.warnedAt&&Date.now()-exitGuard.warnedAt<=3000){
+    /* 3 秒內第二次返回：真的離開，一次跳過剩下的哨兵與
+       本頁條目，退到上一頁 */
+    exitGuard.leaving=true;
+    exitGuardReset();
+    var epoch=exitGuard.epoch;
+    try{ history.go(-(landed+1)); }catch(err){ history.back(); }
+    /* 沒有上一頁時（直接開啟檔案／新分頁／in-app 瀏覽器）
+       go() 不會有反應，頁面還停在原地：退回最底層再提示
+       一次，此時系統返回就會關閉；使用者改點按頁面繼續
+       操作時會重新補滿哨兵。epoch 防止離開後從 bfcache
+       回來時這個計時器誤觸發 */
+    setTimeout(function(){
+      if(epoch!==exitGuard.epoch) return;
+      exitGuard.leaving=false;
+      try{ window.close(); }catch(err){}
+      if(exitGuard.seq>0){
+        exitGuard.draining=true;
+        try{ history.go(-exitGuard.seq); }catch(err){ exitGuard.draining=false; }
+      }
+      exitGuardWarn();
+    },900);
+    return;
+  }
+  /* 第一次返回：攔下並警告；哨兵還剩在下面，下次返回
+     （逾時後或點按重置後）會再退到下一個、重新警告 */
+  exitGuardWarn();
+}
+window.addEventListener('popstate',function(e){
+  var st=e.state;
+  /* 自己用 location.hash 放哨兵觸發的 popstate：編號與
+     目前 seq 相同，略過（見 exitGuardPushOne） */
+  if(exitGuard.suppressPop>0&&!(st&&typeof st.seq==='number')&&
+     exitGuardHashSeq()===exitGuard.seq){
+    exitGuard.suppressPop--;
+    return;
+  }
+  var landed;
+  if(st&&typeof st.seq==='number'){
+    landed=st.seq;
+  }else{
+    /* state 遺失時用 hash 編號判斷，但只認「往回退」的
+       編號，避免把網址列複製來的 guard hash 誤認成哨兵 */
+    var hs=exitGuardHashSeq();
+    landed=(hs>0&&hs<exitGuard.seq)?hs:0;
+  }
+  exitGuardTraversed(landed);
+});
+/* 保險：萬一某瀏覽器退 hash 條目時沒觸發 popstate（或 state
+   遺失），hashchange 還能接住往回退的那一步。popstate 已處
+   理過的移動，seq 已更新、編號相同，這裡會自動略過；自己
+   用 location.hash 放哨兵觸發的 hashchange 也一樣略過 */
+window.addEventListener('hashchange',function(){
+  if(exitGuard.leaving||exitGuard.draining) return;
+  var landed=exitGuardHashSeq();
+  if(landed<exitGuard.seq) exitGuardTraversed(landed);
+});
+/* 點按／打字＝使用者在操作工具：警告期間點按／打字代表決定
+   留下來，重置警告（pointerdown／keydown 就先重置）；補哨兵
+   等 activation 事件（pointerup／touchend／click／mousedown
+   ／keydown）才做。滑鼠側鍵（返回鈕）與 Alt／Meta 返回快
+   捷鍵不算繼續操作，否則第二次返回會先被重置、永遠出不去 */
+function exitGuardInteract(e){
+  if((e.type==='pointerdown'||e.type==='pointerup'||
+      e.type==='mousedown'||e.type==='click')&&e.button!==0) return;
+  if(e.type==='keydown'&&(e.altKey||e.metaKey)) return;
+  if(exitGuard.leaving) return;
+  if(e.type==='pointerdown'||e.type==='keydown'){
+    if(exitGuard.warnedAt) exitGuardReset();
+  }
+  if(e.type!=='pointerdown') exitGuardTopUp(e);
+}
+['pointerdown','pointerup','touchend','mousedown','click','keydown']
+  .forEach(function(ev){
+    document.addEventListener(ev,exitGuardInteract,true);
+  });
+/* 從 bfcache 回來（離開後按前進）：位置以 history.state 為準
+   重新同步，警告重置；哨兵等下次點按時補滿，不在此時補放
+   （沒有使用者啟用，放了也會被跳過） */
+window.addEventListener('pageshow',function(e){
+  if(!e.persisted) return;
+  exitGuard.epoch++;
+  exitGuard.leaving=false;
+  exitGuard.draining=false;
+  var st=null;
+  try{ st=history.state; }catch(err){}
+  exitGuard.seq=(st&&typeof st.seq==='number')?st.seq:0;
+  exitGuardReset();
+});
+/* 載入：不放哨兵、不改寫本頁條目（沒有使用者啟用，放了只會
+   被標成可跳過，Samsung Internet 甚至整排跳過）。若是重新
+   整理且停在哨兵條目上，沿用其 seq，剩下的哨兵還在下面，
+   第一次點按時補滿；網址列帶著複製來的 guard hash 但沒有
+   state 時不算哨兵，seq 從 0 開始、點按後重新補滿 */
+(function(){
+  var st=null;
+  try{ st=history.state; }catch(e){}
+  exitGuard.seq=(st&&st.pdfExitGuard&&typeof st.seq==='number')
+    ?st.seq:0;
+})();
+
 renderHome();
 </script>
 </body>
